@@ -49,6 +49,7 @@ export interface MemberDoc {
     deviceIdentifier?: string;         // Optional MAC/entity ID mapped for Wi-Fi webhook
   };
   joinedAt: number;
+  joinedViaInviteCode?: string;        // Set when joining; security rules check it against property.inviteCode
 }
 
 // Path: properties/{propertyId}/chores/{choreId}
@@ -152,4 +153,24 @@ export interface KioskPairingDoc {
   propertyId: string;
   createdByUid: string;
   expiresAt: number;
+}
+
+// Path: inviteCodes/{code} (Top-level lookup so a non-member can resolve an invite code to a property.
+// Readable by single-document get only — listing is denied, so codes cannot be enumerated.)
+export interface InviteCodeDoc {
+  code: string;
+  propertyId: string;
+  propertyName: string;                // Shown on the "Join 42 Oak Avenue?" confirmation
+  mode: PropertyMode;                  // Lets the joiner compute their default role before they can read the property
+  createdAt: number;
+}
+
+// Path: properties/{propertyId}/kioskSummary/nextBill (Server-maintained. Lets the wall tablet show the
+// next bill alert without read access to raw utilities. `estimatedAmount` is omitted when masked.)
+export interface KioskNextBillDoc {
+  utilityName: string;
+  category: UtilityDoc['category'];
+  nextDueDate: number;
+  estimatedAmount?: number;
+  updatedAt: number;
 }

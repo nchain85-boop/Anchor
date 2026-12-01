@@ -1,0 +1,371 @@
+rules_version = '2';
+
+// Anchor security rules. Mirrors src/lib/permissions.ts:
+//  - Every member's capabilities come from their stored permission flags; admins have all.
+//  - Guests have hard limits (claimable chores, read-only notes, no finances) flags can't lift.
+//  - The wall kiosk authenticates with a custom token { isKiosk: true, propertyId } and is
+//    never a member. It cannot read utilities or expenses; it reads kioskSummary instead.
+//  - Clients may only write 'manual' presence. Automated sources come from Cloud Functions
+//    (Admin SDK bypasses these rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- identity
+    function signedIn() { return request.auth != null; }
+    function isKioskToken() { return signedIn() && request.auth.token.get('isKiosk', false) == true; }
+    function isKioskFor(pid) { return isKioskToken() && request.auth.token.get('propertyId', '') == pid; }
+    function isPerson() { return signedIn() && !isKioskToken(); }
+
+    function propPath(pid) { return /databases/$(database)/documents/properties/$(pid); }
+    function memberPath(pid, uid) { return /databases/$(database)/documents/properties/$(pid)/members/$(uid); }
+    function invitePath(code) { return /databases/$(database)/documents/inviteCodes/$(code); }
+
+    // Founding batch: the property doesn't exist yet but will after this batch, created by the caller.
+    // In a batch, exists()/get() see the state *before* the batch, so seed docs written alongside
+    // the new property need this to recognise the founder (whose own member doc the member rules
+    // require to be a full admin).
+    function isFounding(pid) {
+      return isPerson()
+        && !exists(propPath(pid))
+        && existsAfter(propPath(pid))
+        && getAfter(propPath(pid)).data.createdBy == request.auth.uid
+        && existsAfter(memberPath(pid, request.auth.uid));
+    }
+    function isMember(pid) { return isPerson() && (exists(memberPath(pid, request.auth.uid)) || isFounding(pid)); }
+    function me(pid) {
+      return exists(memberPath(pid, request.auth.uid))
+        ? get(memberPath(pid, request.auth.uid)).data
+        : getAfter(memberPath(pid, request.auth.uid)).data;
+    }
+    function isAdmin(pid) { return isMember(pid) && me(pid).role == 'admin'; }
+    function isGuest(pid) { return isMember(pid) && me(pid).role == 'guest'; }
+    function isNonGuest(pid) { return isMember(pid) && me(pid).role != 'guest'; }
+    function hasPerm(pid, p) { return isAdmin(pid) || (isNonGuest(pid) && me(pid).permissions.get(p, false) == true); }
+    function canViewFinances(pid) { return hasPerm(pid, 'canViewFinances'); }
+    function canEditFinances(pid) { return canViewFinances(pid) && hasPerm(pid, 'canEditFinances'); }
+    function canManageChores(pid) { return hasPerm(pid, 'canManageChores'); }
+    function canSeeHousehold(pid) { return isMember(pid) || isKioskFor(pid); }
+
+    // ---------------------------------------------------------------- helpers
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function changed() { return incoming().diff(existing()).affectedKeys(); }
+    function unchanged(keys) { return !changed().hasAny(keys); }
+    function optString(m, k, max) { return !(k in m) || (m[k] is string && m[k].size() <= max); }
+    function optNumber(m, k) { return !(k in m) || m[k] is number; }
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+
+    // ---------------------------------------------------------------- mode defaults (see permissions.ts)
+    function perms(view, edit, chores, smart, manage) {
+      return { 'canViewFinances': view, 'canEditFinances': edit, 'canManageChores': chores,
+               'canControlSmartHome': smart, 'canManageProperty': manage };
+    }
+    function defaultPerms(mode, role) {
+      return role == 'admin' ? perms(true, true, true, true, true)
+        : role == 'guest' ? perms(false, false, false, true, false)
+        : mode == 'family' ? perms(false, false, false, true, false)
+        : perms(true, true, true, true, false); // couple & housemates members
+    }
+    function joinerRole(mode) { return mode == 'couple' ? 'admin' : 'member'; }
+
+    // ---------------------------------------------------------------- validators
+    function validKioskSettings(k) {
+      return k.keys().hasOnly(['maskFinancialAmounts', 'allowPresenceOverrideOnWall', 'idleScreensaverSeconds', 'enabledWidgets'])
+        && k.maskFinancialAmounts is bool
+        && k.allowPresenceOverrideOnWall is bool
+        && k.idleScreensaverSeconds is number && k.idleScreensaverSeconds >= 10 && k.idleScreensaverSeconds <= 3600
+        && k.enabledWidgets is list
+        && k.enabledWidgets.hasOnly(['presence', 'chores', 'shopping', 'notes', 'utilities', 'smartHome']);
+    }
+
+    function validProperty(pid) {
+      let p = incoming();
+      return p.keys().hasOnly(['id', 'name', 'mode', 'currency', 'timezone', 'inviteCode', 'webhookSecretHash', 'kioskSettings', 'createdAt', 'createdBy'])
+        && p.keys().hasAll(['id', 'name', 'mode', 'currency', 'timezone', 'inviteCode', 'webhookSecretHash', 'kioskSettings', 'createdAt', 'createdBy'])
+        && p.id == pid
+        && str(p.name, 1, 80)
+        && p.mode in ['couple', 'family', 'housemates']
+        && p.currency is string && p.currency.matches('^[A-Z]{3}$')
+        && str(p.timezone, 1, 64)
+        && p.inviteCode is string && p.inviteCode.matches('^[2-9A-HJKMNP-Z]{8}$')
+        && p.webhookSecretHash is string
+        && validKioskSettings(p.kioskSettings)
+        && p.createdAt is number
+        && p.createdBy is string;
+    }
+
+    function validPresence(p) {
+      return p.keys().hasAll(['status', 'source', 'updatedAt', 'expiresAt'])
+        && p.keys().hasOnly(['status', 'source', 'updatedAt', 'expiresAt', 'note', 'deviceIdentifier'])
+        && p.status in ['home', 'away', 'sleeping', 'busy', 'unknown']
+        && p.source in ['manual', 'wifi_webhook', 'geofence', 'smart_home', 'system_expiry']
+        && p.updatedAt is number
+        && (p.expiresAt == null || p.expiresAt is number)
+        && optString(p, 'note', 80)
+        && optString(p, 'deviceIdentifier', 128);
+    }
+
+    function validMember(uid) {
+      let m = incoming();
+      return m.keys().hasAll(['uid', 'displayName', 'avatarColor', 'role', 'permissions', 'presence', 'joinedAt'])
+        && m.keys().hasOnly(['uid', 'displayName', 'nickname', 'avatarColor', 'role', 'permissions', 'presence', 'joinedAt', 'joinedViaInviteCode'])
+        && m.uid == uid
+        && str(m.displayName, 1, 60)
+        && optString(m, 'nickname', 20)
+        && m.avatarColor is string && m.avatarColor.matches('^#[0-9a-fA-F]{6}$')
+        && m.role in ['admin', 'member', 'guest']
+        && m.permissions.keys().hasOnly(['canViewFinances', 'canEditFinances', 'canManageChores', 'canControlSmartHome', 'canManageProperty'])
+        && m.permissions.keys().hasAll(['canViewFinances', 'canEditFinances', 'canManageChores', 'canControlSmartHome', 'canManageProperty'])
+        && validPresence(m.presence)
+        && m.joinedAt is number
+        && optString(m, 'joinedViaInviteCode', 8);
+    }
+
+    // Clients can keep presence as-is or set it manually; automated sources are server-only.
+    function presenceWriteOk() {
+      return incoming().presence == existing().presence || incoming().presence.source == 'manual';
+    }
+
+    function validChore(id) {
+      let c = incoming();
+      return c.keys().hasAll(['id', 'title', 'room', 'recurrence', 'assignmentMode', 'assigneeOrder', 'currentAssigneeUid', 'dueAt', 'isArchived'])
+        && c.keys().hasOnly(['id', 'title', 'room', 'recurrence', 'intervalDays', 'assignmentMode', 'assigneeOrder', 'currentAssigneeUid',
+                             'dueAt', 'points', 'lastCompletedByUid', 'lastCompletedAt', 'isArchived'])
+        && c.id == id
+        && str(c.title, 1, 80)
+        && str(c.room, 1, 40)
+        && c.recurrence in ['once', 'daily', 'weekly', 'biweekly', 'monthly', 'interval_days']
+        && (c.recurrence != 'interval_days' || (c.intervalDays is int && c.intervalDays >= 1 && c.intervalDays <= 365))
+        && c.assignmentMode in ['fixed', 'rotate', 'claimable']
+        && c.assigneeOrder is list && c.assigneeOrder.size() <= 20
+        && (c.currentAssigneeUid == null || c.currentAssigneeUid is string)
+        && c.dueAt is number
+        && optNumber(c, 'points')
+        && optString(c, 'lastCompletedByUid', 128)
+        && optNumber(c, 'lastCompletedAt')
+        && c.isArchived is bool;
+    }
+    function choreCompletionOnly() {
+      return changed().hasOnly(['lastCompletedByUid', 'lastCompletedAt', 'dueAt', 'currentAssigneeUid', 'isArchived']);
+    }
+    function choreClaimOnly() {
+      return changed().hasOnly(['currentAssigneeUid'])
+        && existing().assignmentMode == 'claimable'
+        && existing().currentAssigneeUid == null
+        && incoming().currentAssigneeUid == request.auth.uid;
+    }
+
+    function validShoppingItem(id) {
+      let s = incoming();
+      return s.keys().hasAll(['id', 'name', 'quantity', 'category', 'isPurchased', 'isStaple', 'addedByUid', 'addedAt'])
+        && s.keys().hasOnly(['id', 'name', 'quantity', 'category', 'isPurchased', 'isStaple', 'addedByUid', 'addedAt', 'purchasedByUid', 'purchasedAt'])
+        && s.id == id
+        && str(s.name, 1, 60)
+        && str(s.quantity, 0, 30)
+        && s.category in ['produce', 'dairy_fridge', 'pantry', 'bakery', 'household', 'pharmacy', 'other']
+        && s.isPurchased is bool
+        && s.isStaple is bool
+        && s.addedByUid is string
+        && s.addedAt is number
+        && optString(s, 'purchasedByUid', 128)
+        && optNumber(s, 'purchasedAt');
+    }
+
+    function validNote(id) {
+      let n = incoming();
+      return n.keys().hasOnly(['id', 'type', 'title', 'body', 'isPinnedToKiosk', 'updatedByUid', 'updatedAt'])
+        && n.keys().hasAll(['id', 'type', 'title', 'body', 'isPinnedToKiosk', 'updatedByUid', 'updatedAt'])
+        && n.id == id
+        && n.type in ['announcement', 'pet_log', 'wifi_guest', 'emergency']
+        && str(n.title, 1, 80)
+        && str(n.body, 0, 2000)
+        && n.isPinnedToKiosk is bool
+        && n.updatedByUid == request.auth.uid
+        && n.updatedAt is number;
+    }
+
+    function validUtility(id) {
+      let u = incoming();
+      return u.keys().hasOnly(['id', 'name', 'category', 'billingCycle', 'nextDueDate', 'estimatedAmount', 'autoPay', 'paidByUid', 'meterReadings'])
+        && u.keys().hasAll(['id', 'name', 'category', 'billingCycle', 'nextDueDate', 'estimatedAmount', 'autoPay', 'meterReadings'])
+        && u.id == id
+        && str(u.name, 1, 80)
+        && u.category in ['electricity', 'gas', 'water', 'internet', 'council_tax', 'rent_mortgage', 'other']
+        && u.billingCycle in ['monthly', 'quarterly', 'annual']
+        && u.nextDueDate is number
+        && u.estimatedAmount is number && u.estimatedAmount >= 0
+        && u.autoPay is bool
+        && u.meterReadings is list && u.meterReadings.size() <= 500;
+    }
+
+    function validExpense(pid, id) {
+      let e = incoming();
+      return e.keys().hasOnly(['id', 'title', 'amount', 'category', 'paidByUid', 'splitType', 'shares', 'date', 'settled', 'settledAt'])
+        && e.keys().hasAll(['id', 'title', 'amount', 'category', 'paidByUid', 'splitType', 'shares', 'date', 'settled'])
+        && e.id == id
+        && str(e.title, 1, 80)
+        && e.amount is number && e.amount > 0
+        && e.category in ['groceries', 'utility', 'household_supplies', 'maintenance', 'shared_meal', 'other']
+        && exists(memberPath(pid, e.paidByUid))
+        && e.splitType in ['equal', 'custom', 'household_pot']
+        && e.shares is map && e.shares.size() <= 20
+        && e.date is number
+        && e.settled is bool
+        && optNumber(e, 'settledAt');
+    }
+
+    // ---------------------------------------------------------------- invite codes
+    match /inviteCodes/{code} {
+      allow get: if isPerson();
+      allow list: if false;
+      // Created alongside a new property (or when an admin rotates the code).
+      allow create: if isPerson()
+        && incoming().keys().hasOnly(['code', 'propertyId', 'propertyName', 'mode', 'createdAt'])
+        && incoming().code == code
+        && incoming().createdAt is number
+        && getAfter(memberPath(incoming().propertyId, request.auth.uid)).data.role == 'admin'
+        && getAfter(propPath(incoming().propertyId)).data.inviteCode == code
+        && getAfter(propPath(incoming().propertyId)).data.mode == incoming().mode
+        && getAfter(propPath(incoming().propertyId)).data.name == incoming().propertyName;
+      allow update: if false;
+      allow delete: if isAdmin(existing().propertyId);
+    }
+
+    // ---------------------------------------------------------------- "which households am I in?"
+    match /{path=**}/members/{uid} {
+      allow list: if isPerson() && existing().uid == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------------- kiosk pairing (functions only)
+    match /kioskPairings/{code} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------------- properties
+    match /properties/{pid} {
+      allow get: if canSeeHousehold(pid);
+      allow list: if false;
+      allow create: if isPerson()
+        && validProperty(pid)
+        && incoming().createdBy == request.auth.uid
+        && incoming().webhookSecretHash == ''
+        && existsAfter(memberPath(pid, request.auth.uid))
+        && getAfter(invitePath(incoming().inviteCode)).data.propertyId == pid;
+      allow update: if isAdmin(pid)
+        && validProperty(pid)
+        && unchanged(['id', 'mode', 'createdAt', 'createdBy', 'webhookSecretHash'])
+        && (unchanged(['inviteCode']) || getAfter(invitePath(incoming().inviteCode)).data.propertyId == pid);
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow get, list: if canSeeHousehold(pid);
+
+        allow create: if isPerson()
+          && request.auth.uid == uid
+          && validMember(uid)
+          && incoming().presence.source == 'manual'
+          && (
+            // Founder: written in the same batch as the new property.
+            (!exists(propPath(pid))
+              && getAfter(propPath(pid)).data.createdBy == uid
+              && incoming().role == 'admin'
+              && incoming().permissions == defaultPerms('', 'admin')
+              && !('joinedViaInviteCode' in incoming()))
+            ||
+            // Joiner: must present the current invite code and take the mode's default role.
+            (exists(propPath(pid))
+              && incoming().get('joinedViaInviteCode', '') == get(propPath(pid)).data.inviteCode
+              && incoming().role == joinerRole(get(propPath(pid)).data.mode)
+              && incoming().permissions == defaultPerms(get(propPath(pid)).data.mode, incoming().role))
+          );
+
+        allow update: if validMember(uid)
+          && unchanged(['uid', 'joinedAt', 'joinedViaInviteCode'])
+          && presenceWriteOk()
+          && (
+            // Admins manage anyone, but can't change their own role (prevents an admin-less household).
+            (isAdmin(pid) && !(request.auth.uid == uid && changed().hasAny(['role'])))
+            // Members edit their own profile & presence.
+            || (request.auth.uid == uid && isMember(pid)
+                && changed().hasOnly(['displayName', 'nickname', 'avatarColor', 'presence']))
+            // Wall kiosk toggles presence when the household allows it.
+            || (isKioskFor(pid)
+                && changed().hasOnly(['presence'])
+                && get(propPath(pid)).data.kioskSettings.allowPresenceOverrideOnWall == true)
+          );
+
+        // Admins remove members; anyone can leave.
+        allow delete: if isAdmin(pid) || (isPerson() && request.auth.uid == uid);
+      }
+
+      match /chores/{choreId} {
+        allow read: if canSeeHousehold(pid);
+        allow create: if canManageChores(pid) && validChore(choreId);
+        allow delete: if canManageChores(pid);
+        allow update: if validChore(choreId) && unchanged(['id']) && (
+          canManageChores(pid)
+          || (isNonGuest(pid) && (choreClaimOnly()
+                || (choreCompletionOnly() && incoming().lastCompletedByUid == request.auth.uid)))
+          || (isGuest(pid) && existing().assignmentMode == 'claimable' && (choreClaimOnly()
+                || (choreCompletionOnly() && incoming().lastCompletedByUid == request.auth.uid)))
+          // Kiosk marks chores done on behalf of a household member.
+          || (isKioskFor(pid) && choreCompletionOnly()
+                && exists(memberPath(pid, incoming().lastCompletedByUid)))
+        );
+      }
+
+      match /shoppingItems/{itemId} {
+        allow read: if canSeeHousehold(pid);
+        allow create: if (isMember(pid) || isKioskFor(pid))
+          && validShoppingItem(itemId)
+          && incoming().addedByUid == request.auth.uid;
+        allow update: if (isMember(pid) || isKioskFor(pid))
+          && validShoppingItem(itemId)
+          && unchanged(['id'])
+          // Guests can only tick items off / back on.
+          && (!isGuest(pid) || changed().hasOnly(['isPurchased', 'purchasedByUid', 'purchasedAt']));
+        allow delete: if isNonGuest(pid);
+      }
+
+      match /notes/{noteId} {
+        allow read: if canSeeHousehold(pid);
+        allow create: if validNote(noteId)
+          && (isNonGuest(pid) || (isKioskFor(pid) && incoming().type == 'pet_log'));
+        allow update: if validNote(noteId) && unchanged(['id'])
+          && (isNonGuest(pid)
+              || (isKioskFor(pid) && existing().type == 'pet_log'
+                  && changed().hasOnly(['body', 'updatedByUid', 'updatedAt'])));
+        allow delete: if isNonGuest(pid);
+      }
+
+      match /utilities/{utilityId} {
+        allow read: if canViewFinances(pid);
+        allow create, update: if canEditFinances(pid) && validUtility(utilityId);
+        allow delete: if canEditFinances(pid);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if canViewFinances(pid);
+        allow create, update: if canEditFinances(pid) && validExpense(pid, expenseId);
+        allow delete: if canEditFinances(pid);
+      }
+
+      match /smartHome/{entityId} {
+        allow read: if canSeeHousehold(pid);
+        // State changes go through the triggerSmartHomeAction function; clients only configure.
+        allow write: if isAdmin(pid);
+      }
+
+      // Server-maintained, finance-safe summary for the wall tablet.
+      match /kioskSummary/{docId} {
+        allow read: if isKioskFor(pid) || canViewFinances(pid);
+        allow write: if false;
+      }
+
+      // Home Assistant URL, tokens: Cloud Functions only.
+      match /privateConfig/{docId} {
+        allow read, write: if false;
+      }
+    }
+  }
+}

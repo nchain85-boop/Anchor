@@ -436,3 +436,20 @@ Execute this project strictly in **five sequential milestones**. At the end of e
    * Configuring an Android wall tablet (Chrome PWA + Android Screen Pinning / Fully Kiosk Browser).
    * Connecting Home Assistant, router Wi-Fi scripts, or iOS Shortcuts/Android Tasker to `/homeWebhook`.
 5. **Verification Gate:** Full test suite (`vitest` + rules tests) and production build (`npm run build` + `cd functions && npm run build`) pass with zero warnings or errors.
+---
+
+## 10. Implementation Notes (decisions made during the build)
+
+These refine the spec above; follow them in later milestones.
+
+* **Timezone-aware dates:** `src/lib/time.ts` does calendar math in the property's IANA timezone. `completeChore`/`categorizeChores` take an optional `timeZone` (default `'UTC'`) — always pass `property.timezone`. "Overdue" = due before today's local midnight.
+* **Chore completion** catches up past missed cycles to the next future slot; claimable chores are released (`currentAssigneeUid = null`) after completion.
+* **Money** is computed in integer minor units in `splitEngine.ts`; leftover pennies go to the payer.
+* **Presence anti-flap** (15 min after a manual update) applies to all automated sources, not only `wifi_webhook`. Clients may only write `source: 'manual'` (enforced in rules).
+* **Guests** have hard limits that admin flag overrides cannot lift (no finances, read-only notes, claimable chores only).
+* **Household creation/joining** (`src/lib/propertyFactory.ts`, `src/lib/householdService.ts`): a single batch writes the property, founder member, `inviteCodes/{code}` lookup and seed data. Joiners write their own member doc with `joinedViaInviteCode`; rules require it to equal the property's current code and the role/permissions to equal the mode defaults. `inviteCodes` docs carry `propertyName` and `mode` (joiners can't read the property yet). Codes use the alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`.
+* **Kiosk & finances:** the kiosk never reads `utilities`/`expenses`. It reads a server-maintained `properties/{pid}/kioskSummary/nextBill` doc (amount omitted when masked). Write it from a Cloud Function (Milestone 4/5).
+* **Batched-write rules:** `exists()/get()` see pre-batch state, so `isMember()` also recognises the founding batch via `isFounding()`.
+* **Client listeners** only subscribe to memberships the server has confirmed (`hasPendingWrites === false`); subscribing earlier gets a permanent permission-denied.
+* **Firestore persistence** uses `persistentLocalCache({ tabManager: persistentMultipleTabManager() })` (v10 replacement for `enableMultiTabIndexedDbPersistence`).
+* **Commands:** `npm run test:coverage` (unit, 100% threshold on `src/lib` engines), `npm run test:rules` (starts the Firestore emulator), `npm run emulators` + `VITE_USE_EMULATORS=true npm run dev` for local development against the `demo-anchor` project.
