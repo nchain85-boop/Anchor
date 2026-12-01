@@ -5,7 +5,13 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { PropertyProvider, useProperty } from './contexts/PropertyContext';
 import { FullScreenSpinner } from './components/shared/ui';
 import OnboardingPage from './pages/OnboardingPage';
+import MobileLayout from './components/mobile/MobileLayout';
 import MobileHome from './pages/mobile/MobileHome';
+import MobileShopping from './pages/mobile/MobileShopping';
+import MobileChores from './pages/mobile/MobileChores';
+import MobileFinances from './pages/mobile/MobileFinances';
+import MobileSettings from './pages/mobile/MobileSettings';
+import { ToastProvider } from './components/shared/feedback';
 
 /** Set on a wall tablet during kiosk setup so `/` always lands on the kiosk. */
 export const DEVICE_MODE_KEY = 'anchor.deviceMode';
@@ -54,16 +60,24 @@ export default function App() {
   return (
     <AuthProvider>
       <PropertyProvider>
+        <ToastProvider>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/kiosk/setup" element={<Placeholder title="Wall tablet pairing" />} />
           <Route path="/kiosk" element={<Placeholder title="Wall tablet" />} />
-          <Route path="/m" element={<Navigate to="/m/home" replace />} />
-          <Route path="/m/home" element={<RequireMember><MobileHome /></RequireMember>} />
-          <Route path="/m/*" element={<RequireMember><Placeholder title="This screen" /></RequireMember>} />
+          <Route path="/m" element={<RequireMember><MobileLayout /></RequireMember>}>
+            <Route index element={<Navigate to="/m/home" replace />} />
+            <Route path="home" element={<MobileHome />} />
+            <Route path="shopping" element={<MobileShopping />} />
+            <Route path="chores" element={<MobileChores />} />
+            <Route path="finances" element={<MobileFinances />} />
+            <Route path="settings" element={<MobileSettings />} />
+            <Route path="*" element={<Navigate to="/m/home" replace />} />
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </ToastProvider>
       </PropertyProvider>
     </AuthProvider>
   );

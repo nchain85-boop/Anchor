@@ -36,9 +36,12 @@ interface PropertyState {
   /** The signed-in person's member doc (null for kiosks). */
   me: MemberDoc | null;
   capabilities: Capabilities | null;
+  /** All chores including archived (the Done view shows recently archived one-offs). */
   chores: ChoreDoc[];
   shoppingItems: ShoppingItemDoc[];
   notes: NoteDoc[];
+  /** Ids with offline changes waiting to sync, per collection. */
+  pending: { chores: ReadonlySet<string>; shoppingItems: ReadonlySet<string>; notes: ReadonlySet<string> };
   loading: boolean;
   error: FirestoreError | null;
 }
@@ -47,12 +50,15 @@ const PropertyContext = createContext<PropertyState | null>(null);
 
 function useCollection<T>(path: string[] | null, build?: (ref: ReturnType<typeof collection>) => ReturnType<typeof query>) {
   const [docs, setDocs] = useState<T[]>([]);
+  /** Ids of docs with local changes not yet acknowledged by the server (offline queue). */
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<FirestoreError | null>(null);
   const key = path?.join('/') ?? null;
 
   useEffect(() => {
     setDocs([]);
+    setPendingIds(new Set());
     setLoaded(false);
     setError(null);
     if (!path) return;
@@ -60,8 +66,10 @@ function useCollection<T>(path: string[] | null, build?: (ref: ReturnType<typeof
     const ref = collection(db, first!, ...rest);
     return onSnapshot(
       build ? build(ref) : ref,
+      { includeMetadataChanges: true },
       (snap) => {
         setDocs(snap.docs.map((d) => d.data() as T));
+        setPendingIds(new Set(snap.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id)));
         setLoaded(true);
       },
       (err) => {
@@ -72,7 +80,7 @@ function useCollection<T>(path: string[] | null, build?: (ref: ReturnType<typeof
     // `build` is static per call site; `key` captures the path.
   }, [key]);
 
-  return { docs, loaded, error };
+  return { docs, pendingIds, loaded, error };
 }
 
 export function PropertyProvider({ children }: { children: ReactNode }) {
@@ -88,15 +96,19 @@ export function PropertyProvider({ children }: { children: ReactNode }) {
     setMemberships([]);
     if (!user || kiosk) return;
     const uid = user.uid;
+    // Properties whose membership the server has confirmed at least once.
+    const confirmed = new Set<string>();
     const q = query(collectionGroup(db, 'members'), where('uid', '==', user.uid));
     return onSnapshot(
       q,
       // Metadata changes tell us when a just-written membership is committed.
       { includeMetadataChanges: true },
       (snap) => {
-        // Ignore memberships that are only in the local write queue: subscribing to the
-        // household before the server has committed them would be (permanently) denied.
-        setMemberships(snap.docs.filter((d) => !d.metadata.hasPendingWrites).map((d) => d.ref.parent.parent!.id));
+        // Ignore a brand-new membership that is only in the local write queue: subscribing
+        // to the household before the server commits it would be (permanently) denied.
+        // Once confirmed, later pending edits (e.g. a presence change) don't hide it.
+        for (const d of snap.docs) if (!d.metadata.hasPendingWrites) confirmed.add(d.ref.parent.parent!.id);
+        setMemberships(snap.docs.map((d) => d.ref.parent.parent!.id).filter((id) => confirmed.has(id)));
         // An empty cached result right after sign-in may just mean "not synced yet",
         // so wait for the server before concluding the person has no household.
         if (!snap.metadata.fromCache || !snap.empty) setLoadedFor(uid);
@@ -136,9 +148,7 @@ export function PropertyProvider({ children }: { children: ReactNode }) {
 
   const base = activePropertyId ? ['properties', activePropertyId] : null;
   const members = useCollection<MemberDoc>(base && [...base, 'members']);
-  const chores = useCollection<ChoreDoc>(base && [...base, 'chores'], (ref) =>
-    query(ref, where('isArchived', '==', false), orderBy('dueAt')),
-  );
+  const chores = useCollection<ChoreDoc>(base && [...base, 'chores'], (ref) => query(ref, orderBy('dueAt')));
   const shopping = useCollection<ShoppingItemDoc>(base && [...base, 'shoppingItems']);
   const notes = useCollection<NoteDoc>(base && [...base, 'notes']);
 
@@ -164,6 +174,7 @@ export function PropertyProvider({ children }: { children: ReactNode }) {
       chores: chores.docs,
       shoppingItems: shopping.docs,
       notes: notes.docs,
+      pending: { chores: chores.pendingIds, shoppingItems: shopping.pendingIds, notes: notes.pendingIds },
       loading: Boolean(activePropertyId) && (!propertyLoaded || !members.loaded),
       error: propertyError ?? members.error ?? chores.error ?? shopping.error ?? notes.error,
     };

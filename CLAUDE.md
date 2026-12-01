@@ -453,3 +453,7 @@ These refine the spec above; follow them in later milestones.
 * **Client listeners** only subscribe to memberships the server has confirmed (`hasPendingWrites === false`); subscribing earlier gets a permanent permission-denied.
 * **Firestore persistence** uses `persistentLocalCache({ tabManager: persistentMultipleTabManager() })` (v10 replacement for `enableMultiTabIndexedDbPersistence`).
 * **Commands:** `npm run test:coverage` (unit, 100% threshold on `src/lib` engines), `npm run test:rules` (starts the Firestore emulator), `npm run emulators` + `VITE_USE_EMULATORS=true npm run dev` for local development against the `demo-anchor` project.
+* **Offline-first writes** (`src/lib/householdActions.ts`): UI never awaits Firestore writes (they only resolve on server ack); use `fireAndReport`. Per-doc "waiting to sync" state comes from `hasPendingWrites` via `useProperty().pending`.
+* **Memberships** count once the server has confirmed them at least once; later pending edits to your own member doc (e.g. presence) must not hide the household.
+* **Chore completion undo** delays the write for 5 s (flushed on page hide/unmount) instead of write-then-revert, because members may only record completions as themselves.
+* **E2E:** `tests/e2e/mobile-flow.cjs` (`npm run test:e2e`) drives two phones through the whole mobile flow; it needs the emulators and dev server running.
