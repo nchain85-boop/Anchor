@@ -33,7 +33,9 @@ npm run dev                         # terminal 2: http://localhost:5173
 
 No Google account or Firebase project is needed: the emulators run an offline `demo-anchor` project. The Emulator UI is at http://localhost:4000 (users, data, function logs).
 
-To try the wall tablet locally, open http://localhost:5173/kiosk/setup in a second browser (or a landscape window) and pair it from **Settings → Wall tablet → Pair a wall tablet** on the phone view. Opening `http://<your-computer-ip>:5173` on a real tablet on the same Wi-Fi also works (run `npm run dev -- --host`).
+To try the wall tablet locally, open http://localhost:5173/kiosk/setup in a second browser (or a landscape window) and pair it from **Settings → Wall tablet → Pair a wall tablet** on the phone view.
+
+**Using your real phone or tablet:** run `npm run dev -- --host` instead, then open `http://<your-computer-ip>:5173` on devices on the same Wi-Fi (the emulators listen on all interfaces for this). Over plain `http` on a LAN address, browsers disable a few extras (install as an app, screen wake lock, copy buttons), but everything else works. Emulator data is wiped when you stop `npm run emulators`.
 
 ---
 
