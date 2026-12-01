@@ -1,0 +1,10 @@
+node_modules
+dist
+dev-dist
+coverage
+functions/lib
+functions/node_modules
+.env*
+!.env.example
+*.log
+.firebase

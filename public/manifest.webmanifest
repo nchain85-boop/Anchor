@@ -1,0 +1,14 @@
+{
+  "name": "HearthHub",
+  "short_name": "HearthHub",
+  "description": "Shared household hub for wall tablets and phones.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
