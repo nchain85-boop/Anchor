@@ -7,7 +7,7 @@ function Placeholder({ title }: { title: string }) {
   return (
     <main className="flex min-h-full flex-col items-center justify-center gap-4 p-6 text-center">
       <Home className="h-12 w-12 text-amber-400" aria-hidden />
-      <h1 className="text-3xl font-semibold">HearthHub</h1>
+      <h1 className="text-3xl font-semibold">Anchor</h1>
       <p className="text-slate-400">{title} — coming in a later milestone.</p>
     </main>
   );

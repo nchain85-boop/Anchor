@@ -1,7 +1,7 @@
-# Project Specification: HearthHub — Multi-User Smart Property & Wall-Kiosk Hub
+# Project Specification: Anchor — Multi-User Smart Property & Wall-Kiosk Hub
 
 ## 1. Executive Summary & Core Vision
-**HearthHub** is a real-time, multi-user household and property management Progressive Web App (PWA) designed around a **dual-interface architecture**:
+**Anchor** is a real-time, multi-user household and property management Progressive Web App (PWA) designed around a **dual-interface architecture**:
 1. **Wall-Mounted Tablet Interface (`/kiosk`):** Optimized primarily for wall-mounted Android tablets (with iOS tablet compatibility). High-contrast, glanceable, single-screen dashboard displaying household presence ("Who's Home"), today's chores, shared shopping items, pinned household notes/pet logs, upcoming utility alerts, and quick smart-home scene controls—with built-in financial privacy masking and an ambient idle screen.
 2. **Mobile Companion Interface (`/m/*`):** Thumb-friendly mobile PWA for iOS and Android devices enabling rapid 10-second updates on the go (checking off shopping items offline in a supermarket, logging completed chores, toggling home/away presence, recording utility meter readings, and splitting shared expenses).
 

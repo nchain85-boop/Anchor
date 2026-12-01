@@ -1,4 +1,4 @@
-// Canonical Firestore document shapes for HearthHub (CLAUDE.md §5).
+// Canonical Firestore document shapes for Anchor (CLAUDE.md §5).
 // All household data lives under properties/{propertyId}.
 
 export type PropertyMode = 'couple' | 'family' | 'housemates';

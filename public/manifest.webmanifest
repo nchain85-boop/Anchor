@@ -1,6 +1,6 @@
 {
-  "name": "HearthHub",
-  "short_name": "HearthHub",
+  "name": "Anchor",
+  "short_name": "Anchor",
   "description": "Shared household hub for wall tablets and phones.",
   "start_url": "/",
   "scope": "/",
