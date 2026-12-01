@@ -197,7 +197,9 @@ export function buildNewProperty(input: NewPropertyInput): NewPropertyBundle {
       id: input.newId(),
       type: 'announcement',
       title: `Welcome to ${name}`,
-      body: `Share invite code ${input.inviteCode} so everyone can join. Pin notes here to show them on the wall tablet.`,
+      // Never put the invite code in a note: pinned notes show on the wall tablet, where
+      // any visitor could read it (and in couple mode, joiners become admins).
+      body: 'Invite everyone from Settings on your phone. Pin notes like this one to show them on the wall tablet.',
       isPinnedToKiosk: true,
       updatedByUid: creatorUid,
       updatedAt: nowMs,

@@ -13,7 +13,13 @@ service cloud.firestore {
     // ---------------------------------------------------------------- identity
     function signedIn() { return request.auth != null; }
     function isKioskToken() { return signedIn() && request.auth.token.get('isKiosk', false) == true; }
-    function isKioskFor(pid) { return isKioskToken() && request.auth.token.get('propertyId', '') == pid; }
+    // A paired tablet: kiosk claims for this property AND a live pairing record (deleting the
+    // record in Settings → Wall tablets revokes the tablet immediately).
+    function isKioskFor(pid) {
+      return isKioskToken()
+        && request.auth.token.get('propertyId', '') == pid
+        && exists(/databases/$(database)/documents/properties/$(pid)/kiosks/$(request.auth.uid));
+    }
     function isPerson() { return signedIn() && !isKioskToken(); }
 
     function propPath(pid) { return /databases/$(database)/documents/properties/$(pid); }
@@ -240,6 +246,9 @@ service cloud.firestore {
     match /kioskPairings/{code} {
       allow read, write: if false;
     }
+    match /kioskPairingThrottle/{id} {
+      allow read, write: if false;
+    }
 
     // ---------------------------------------------------------------- properties
     match /properties/{pid} {
@@ -251,7 +260,7 @@ service cloud.firestore {
         && incoming().webhookSecretHash == ''
         && existsAfter(memberPath(pid, request.auth.uid))
         && getAfter(invitePath(incoming().inviteCode)).data.propertyId == pid;
-      allow update: if isAdmin(pid)
+      allow update: if hasPerm(pid, 'canManageProperty')
         && validProperty(pid)
         && unchanged(['id', 'mode', 'createdAt', 'createdBy', 'webhookSecretHash'])
         && (unchanged(['inviteCode']) || getAfter(invitePath(incoming().inviteCode)).data.propertyId == pid);
@@ -360,6 +369,14 @@ service cloud.firestore {
       match /kioskSummary/{docId} {
         allow read: if isKioskFor(pid) || canViewFinances(pid);
         allow write: if false;
+      }
+
+      // Paired wall tablets (created by exchangeKioskPairingCode). Admins can list and unpair.
+      match /kiosks/{kioskUid} {
+        allow read, delete: if hasPerm(pid, 'canManageProperty');
+        // A tablet may watch its own record so it notices being unpaired straight away.
+        allow get: if isKioskFor(pid) && request.auth.uid == kioskUid;
+        allow create, update: if false;
       }
 
       // Home Assistant URL, tokens: Cloud Functions only.

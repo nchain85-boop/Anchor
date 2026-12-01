@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Anchor } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { PropertyProvider, useProperty } from './contexts/PropertyContext';
 import { FullScreenSpinner } from './components/shared/ui';
 import OnboardingPage from './pages/OnboardingPage';
+import KioskSetupPage from './pages/KioskSetupPage';
+import KioskDashboard from './pages/kiosk/KioskDashboard';
 import MobileLayout from './components/mobile/MobileLayout';
 import MobileHome from './pages/mobile/MobileHome';
 import MobileShopping from './pages/mobile/MobileShopping';
@@ -12,17 +13,8 @@ import MobileChores from './pages/mobile/MobileChores';
 import MobileFinances from './pages/mobile/MobileFinances';
 import MobileSettings from './pages/mobile/MobileSettings';
 import { ToastProvider } from './components/shared/feedback';
+import { isKioskDevice } from './lib/kioskService';
 
-/** Set on a wall tablet during kiosk setup so `/` always lands on the kiosk. */
-export const DEVICE_MODE_KEY = 'anchor.deviceMode';
-
-function isKioskDevice(): boolean {
-  try {
-    return localStorage.getItem(DEVICE_MODE_KEY) === 'kiosk';
-  } catch {
-    return false;
-  }
-}
 
 /** `/` — send each device to the right place for its mode and auth state. */
 function RootRedirect() {
@@ -46,14 +38,12 @@ function RequireMember({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Placeholder({ title }: { title: string }) {
-  return (
-    <main className="flex min-h-full flex-col items-center justify-center gap-4 p-6 text-center">
-      <Anchor className="h-12 w-12 text-amber-400" aria-hidden />
-      <h1 className="text-3xl font-semibold">Anchor</h1>
-      <p className="text-slate-400">{title} — coming in a later milestone.</p>
-    </main>
-  );
+/** The wall dashboard needs a paired kiosk session. */
+function RequireKiosk({ children }: { children: ReactNode }) {
+  const { kiosk, loading } = useAuth();
+  if (loading) return <FullScreenSpinner />;
+  if (!kiosk) return <Navigate to="/kiosk/setup" replace />;
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -64,8 +54,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="/kiosk/setup" element={<Placeholder title="Wall tablet pairing" />} />
-          <Route path="/kiosk" element={<Placeholder title="Wall tablet" />} />
+          <Route path="/kiosk/setup" element={<KioskSetupPage />} />
+          <Route path="/kiosk" element={<RequireKiosk><KioskDashboard /></RequireKiosk>} />
           <Route path="/m" element={<RequireMember><MobileLayout /></RequireMember>}>
             <Route index element={<Navigate to="/m/home" replace />} />
             <Route path="home" element={<MobileHome />} />

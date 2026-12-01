@@ -39,7 +39,8 @@ export const db = initializeFirestore(app, {
   // Optional fields (e.g. intervalDays) are simply omitted rather than rejected.
   ignoreUndefinedProperties: true,
 });
-export const functions = getFunctions(app, 'europe-west2');
+// Must match REGION in functions/src/config.ts.
+export const functions = getFunctions(app, import.meta.env.VITE_FUNCTIONS_REGION || 'europe-west2');
 
 if (usingEmulators) {
   // Use the page's host so a tablet on the LAN can reach emulators on the dev machine.

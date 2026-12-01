@@ -128,6 +128,7 @@ async function seed(mode: PropertyMode, opts: { allowWallPresence?: boolean } = 
       externalRef: { provider: 'home_assistant', entityId: 'light.living_room' }, updatedAt: NOW,
     });
     await setDoc(doc(db, 'kioskPairings', '123456'), { code: '123456', propertyId: PID, createdByUid: 'owner', expiresAt: NOW });
+    await setDoc(doc(db, 'properties', PID, 'kiosks', `kiosk-${PID}`), { uid: `kiosk-${PID}`, label: 'Wall tablet', pairedAt: NOW, pairedByUid: 'owner' });
   });
   return b;
 }
@@ -507,6 +508,37 @@ describe('notes', () => {
     await seed('family');
     await assertSucceeds(setDoc(p(asUser('m'), 'notes', 'n1'), note('m')));
     await assertFails(setDoc(p(asUser('m'), 'notes', 'n2'), { ...note('owner'), id: 'n2' }));
+  });
+});
+
+// ------------------------------------------------------------------ wall tablet pairing records
+describe('wall tablet pairing records', () => {
+  it('an unpaired tablet loses access immediately, even with valid claims', async () => {
+    await seed('family');
+    await assertSucceeds(getDoc(p(asKiosk(), 'notes', 'whatever')));
+    await assertSucceeds(deleteDoc(p(asUser('owner'), 'kiosks', 'kiosk-prop1')));
+    await assertFails(getDoc(p(asKiosk())));
+    await assertFails(getDocs(collection(asKiosk(), 'properties', PID, 'shoppingItems')));
+  });
+
+  it('a kiosk token without a pairing record is rejected', async () => {
+    await seed('family');
+    await assertFails(getDoc(p(asKiosk(PID, 'kiosk-forged'))));
+  });
+
+  it('admins list and unpair tablets; others cannot, and nobody can create records', async () => {
+    await seed('housemates');
+    await assertSucceeds(getDocs(collection(asUser('owner'), 'properties', PID, 'kiosks')));
+    await assertFails(getDocs(collection(asUser('m'), 'properties', PID, 'kiosks')));
+    await assertFails(deleteDoc(p(asUser('m'), 'kiosks', 'kiosk-prop1')));
+    await assertFails(getDocs(collection(asKiosk(), 'properties', PID, 'kiosks')));
+    await assertSucceeds(getDoc(p(asKiosk(), 'kiosks', 'kiosk-prop1'))); // its own record only
+    await assertFails(getDoc(p(asKiosk(PID, 'kiosk-forged'), 'kiosks', 'kiosk-prop1')));
+    await assertFails(setDoc(p(asUser('owner'), 'kiosks', 'new'), { uid: 'new' }));
+  });
+
+  it('throttle records are server-only', async () => {
+    await assertFails(getDoc(doc(asUser('owner'), 'kioskPairingThrottle', 'x')));
   });
 });
 

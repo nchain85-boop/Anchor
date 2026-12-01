@@ -12,9 +12,11 @@
     "typecheck": "tsc -b",
     "test:coverage": "vitest run --coverage",
     "test:rules": "firebase emulators:exec --only firestore --project demo-anchor 'vitest run --config vitest.rules.config.ts'",
-    "emulators": "firebase emulators:start --only auth,firestore --project demo-anchor",
+    "emulators": "npm --prefix functions run build && firebase emulators:start --only auth,firestore,functions --project demo-anchor",
     "test:all": "npm run test:coverage && npm run test:rules",
-    "test:e2e": "node tests/e2e/mobile-flow.cjs"
+    "test:e2e": "node tests/e2e/mobile-flow.cjs",
+    "build:functions": "npm --prefix functions run build",
+    "test:e2e:kiosk": "node tests/e2e/kiosk-flow.cjs"
   },
   "dependencies": {
     "firebase": "^10.14.1",

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, LogOut, MonitorSmartphone, Plus, Share2 } from 'lucide-react';
+import { Check, Copy, LogOut, Plus, Share2 } from 'lucide-react';
+import WallTabletSettings from '../../components/mobile/WallTabletSettings';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProperty } from '../../contexts/PropertyContext';
 import { db } from '../../lib/firebase';
@@ -124,14 +125,7 @@ export default function MobileSettings() {
         {capabilities.manageProperty && <p className="text-xs text-slate-500">Changing a role resets that person’s permissions to the {MODE_LABEL[property.mode].toLowerCase()} defaults.</p>}
       </Card>
 
-      {capabilities.manageProperty && (
-        <Card title="Wall tablet">
-          <div className="flex items-center gap-3 text-sm text-slate-400">
-            <MonitorSmartphone className="h-6 w-6 shrink-0" aria-hidden />
-            Pairing a wall tablet arrives in the next update.
-          </div>
-        </Card>
-      )}
+      {capabilities.manageProperty && <WallTabletSettings />}
 
       {memberships.length > 1 && (
         <Card title="Switch household">

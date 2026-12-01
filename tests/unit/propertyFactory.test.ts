@@ -150,7 +150,7 @@ describe('buildNewProperty', () => {
     expect(b.shoppingItems.every((s) => s.isStaple && s.isPurchased && s.addedByUid === 'owner')).toBe(true);
     expect(b.notes).toHaveLength(1);
     expect(b.notes[0]).toMatchObject({ type: 'announcement', isPinnedToKiosk: true, title: 'Welcome to 42 Oak Avenue' });
-    expect(b.notes[0]!.body).toContain('ABCD2345');
+    expect(b.notes[0]!.body).not.toContain('ABCD2345'); // pinned notes are visible on the wall
   });
 
   it('gives every seeded doc a unique id', () => {

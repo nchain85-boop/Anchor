@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { UNDO_MS, useDeferredCompletions } from '../../components/shared/useDeferredCompletions';
 import { Check, CloudOff, Hand, Plus, Repeat, Star } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProperty } from '../../contexts/PropertyContext';
 import { db } from '../../lib/firebase';
-import { claimChoreAction, commitChoreCompletion, deleteChore, fireAndReport, newDocId, saveChore } from '../../lib/householdActions';
+import { claimChoreAction, deleteChore, fireAndReport, newDocId, saveChore } from '../../lib/householdActions';
 import { categorizeChores, claimChore, completeChore, nextAssignee } from '../../lib/choreEngine';
 import { calendarDayDiff, formatDueLabel, formatRelative, fromDateTimeInputs, toDateTimeInputs } from '../../lib/format';
 import { canCompleteChore, defaultAssignmentMode } from '../../lib/permissions';
@@ -13,7 +14,6 @@ import { Avatar, inputClass, primaryButtonClass, secondaryButtonClass } from '..
 import { Sheet, useNow, useToast } from '../../components/shared/feedback';
 
 type View = 'mine' | 'all' | 'done';
-const UNDO_MS = 5000;
 const DONE_WINDOW_DAYS = 7;
 const ROOMS = ['Kitchen', 'Bathroom', 'Living Room', 'Bedroom', 'Garden', 'Laundry', 'General'];
 const RECURRENCE_LABELS: Record<ChoreDoc['recurrence'], string> = {
@@ -24,59 +24,6 @@ const RECURRENCE_LABELS: Record<ChoreDoc['recurrence'], string> = {
   monthly: 'Monthly',
   interval_days: 'Every N days',
 };
-
-// ---------------------------------------------------------------- undoable completions
-/**
- * Completions are applied optimistically and committed after the undo window.
- * Delaying the write (rather than writing then reverting) keeps undo within the
- * security rules — members may only record completions as themselves. Pending
- * completions are flushed immediately if the page is hidden or unmounted.
- */
-function useDeferredCompletions(pid: string | null) {
-  const [overrides, setOverrides] = useState<Record<string, ChoreDoc>>({});
-  const timers = useRef(new Map<string, { after: ChoreDoc; timer: ReturnType<typeof setTimeout> }>());
-  const { showError } = useToast();
-
-  const commit = useCallback(
-    (id: string) => {
-      const entry = timers.current.get(id);
-      if (!entry || !pid) return;
-      clearTimeout(entry.timer);
-      timers.current.delete(id);
-      fireAndReport(commitChoreCompletion(db, pid, entry.after), showError, 'Couldn’t save that chore.');
-      // Keep the override until the snapshot reflects the write, then drop it.
-      setTimeout(() => setOverrides(({ [id]: _drop, ...rest }) => rest), 1500);
-    },
-    [pid, showError],
-  );
-
-  const flushAll = useCallback(() => [...timers.current.keys()].forEach(commit), [commit]);
-
-  useEffect(() => {
-    const onHide = () => document.visibilityState === 'hidden' && flushAll();
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flushAll);
-    return () => {
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flushAll);
-      flushAll();
-    };
-  }, [flushAll]);
-
-  function schedule(after: ChoreDoc) {
-    setOverrides((o) => ({ ...o, [after.id]: after }));
-    timers.current.set(after.id, { after, timer: setTimeout(() => commit(after.id), UNDO_MS) });
-  }
-
-  function undo(id: string) {
-    const entry = timers.current.get(id);
-    if (entry) clearTimeout(entry.timer);
-    timers.current.delete(id);
-    setOverrides(({ [id]: _drop, ...rest }) => rest);
-  }
-
-  return { overrides, schedule, undo };
-}
 
 // ---------------------------------------------------------------- chore card
 function ChoreCard({

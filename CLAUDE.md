@@ -457,3 +457,9 @@ These refine the spec above; follow them in later milestones.
 * **Memberships** count once the server has confirmed them at least once; later pending edits to your own member doc (e.g. presence) must not hide the household.
 * **Chore completion undo** delays the write for 5 s (flushed on page hide/unmount) instead of write-then-revert, because members may only record completions as themselves.
 * **E2E:** `tests/e2e/mobile-flow.cjs` (`npm run test:e2e`) drives two phones through the whole mobile flow; it needs the emulators and dev server running.
+* **Kiosk pairing & revocation:** `exchangeKioskPairingCode` creates `properties/{pid}/kiosks/{kioskUid}`; rules' `isKioskFor()` requires that record, so deleting it (Settings → Wall tablet → Unpair) revokes the tablet. The tablet watches its own record to lock out instantly. Failed code guesses are throttled per hashed IP (`kioskPairingThrottle`, server-only). Pairing codes are single-use (deleted on any exchange attempt).
+* **Property settings & tablets** follow `canManageProperty` in rules (same check as the pairing function); member roles/permissions remain admin-only.
+* **Functions code** lives in `functions/src`; pure helpers in `functions/src/pure.ts` are unit-tested from the root suite. Region is `europe-west2` in `functions/src/config.ts` and `VITE_FUNCTIONS_REGION` — keep them in sync.
+* **Never show the invite code on the wall** (e.g. in pinned notes): visitors could join, and couple-mode joiners become admins.
+* **Kiosk chores:** one tap completes as the current assignee (5 s undo); unassigned chores ask "who did it?". Pet log on the wall asks who fed via avatar buttons.
+* **E2E:** `npm run test:e2e:kiosk` (needs `npm run emulators` incl. functions, plus the dev server).
