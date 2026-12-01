@@ -9,3 +9,4 @@ functions/node_modules
 *.log
 .firebase
 *.bundle
+functions/src/shared

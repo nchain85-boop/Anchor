@@ -16,7 +16,8 @@
     "test:all": "npm run test:coverage && npm run test:rules",
     "test:e2e": "node tests/e2e/mobile-flow.cjs",
     "build:functions": "npm --prefix functions run build",
-    "test:e2e:kiosk": "node tests/e2e/kiosk-flow.cjs"
+    "test:e2e:kiosk": "node tests/e2e/kiosk-flow.cjs",
+    "test:e2e:m5": "node tests/e2e/finance-smarthome-flow.cjs"
   },
   "dependencies": {
     "firebase": "^10.14.1",

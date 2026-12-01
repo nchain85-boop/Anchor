@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Copy, LogOut, Plus, Share2 } from 'lucide-react';
 import WallTabletSettings from '../../components/mobile/WallTabletSettings';
+import SmartHomeSettings from '../../components/mobile/SmartHomeSettings';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProperty } from '../../contexts/PropertyContext';
 import { db } from '../../lib/firebase';
-import { fireAndReport, removeMember, setMemberRole, updateMyProfile } from '../../lib/householdActions';
+import { fireAndReport, removeMember, setDeviceIdentifier, setMemberRole, updateMyProfile } from '../../lib/householdActions';
 import type { MemberRole } from '../../types/schema';
 import { Avatar, inputClass, primaryButtonClass, secondaryButtonClass } from '../../components/shared/ui';
 import { useToast } from '../../components/shared/feedback';
@@ -28,6 +29,7 @@ export default function MobileSettings() {
   const { showError, showToast } = useToast();
   const [displayName, setDisplayName] = useState(me?.displayName ?? '');
   const [nickname, setNickname] = useState(me?.nickname ?? '');
+  const [deviceId, setDeviceId] = useState(me?.presence.deviceIdentifier ?? '');
   const [copied, setCopied] = useState(false);
 
   if (!property || !me || !capabilities || !activePropertyId || !user) return null;
@@ -38,6 +40,9 @@ export default function MobileSettings() {
   function saveProfile(e: FormEvent) {
     e.preventDefault();
     fireAndReport(updateMyProfile(db, pid, me!.uid, { displayName, nickname }), showError, 'Couldn’t save your profile.');
+    if (deviceId.trim().toLowerCase() !== (me!.presence.deviceIdentifier ?? '')) {
+      fireAndReport(setDeviceIdentifier(db, pid, me!.uid, deviceId), showError, 'Couldn’t save your device id.');
+    }
     showToast({ message: 'Profile saved' });
   }
 
@@ -67,6 +72,17 @@ export default function MobileSettings() {
           </div>
           <input className={inputClass} value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={60} required aria-label="Display name" placeholder="Display name" />
           <input className={inputClass} value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={20} aria-label="Short name for the wall tablet" placeholder="Short name for the wall tablet" />
+          <input
+            className={`${inputClass} text-sm`}
+            value={deviceId}
+            onChange={(e) => setDeviceId(e.target.value)}
+            maxLength={128}
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-label="Phone Wi-Fi id for automatic home/away"
+            placeholder="Optional: phone MAC or device_tracker id"
+          />
+          <p className="text-xs text-slate-500">Lets your router or Home Assistant mark you home/away automatically. Manual changes always win for 15 minutes.</p>
           <button type="submit" className={primaryButtonClass}>Save profile</button>
         </form>
       </Card>
@@ -126,6 +142,7 @@ export default function MobileSettings() {
       </Card>
 
       {capabilities.manageProperty && <WallTabletSettings />}
+      {capabilities.manageProperty && <SmartHomeSettings />}
 
       {memberships.length > 1 && (
         <Card title="Switch household">

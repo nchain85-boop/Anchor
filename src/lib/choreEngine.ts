@@ -129,3 +129,22 @@ export function categorizeChores(chores: ChoreDoc[], nowMs: number, timeZone = '
 export function choresAssignedTo(chores: ChoreDoc[], uid: string): ChoreDoc[] {
   return chores.filter((c) => !c.isArchived && c.currentAssigneeUid === uid);
 }
+
+/**
+ * Scheduled rollover for missed recurring chores: collapse missed cycles into the most
+ * recent one so a daily chore shows "Today" rather than "Overdue · 12 days". The chore
+ * stays due (nothing is recorded as completed and the assignee doesn't change).
+ * Returns the updated chore, or null when nothing needs to change.
+ */
+export function rolloverChore(chore: ChoreDoc, nowMs: number, timeZone = 'UTC'): ChoreDoc | null {
+  if (chore.isArchived || chore.recurrence === 'once') return null;
+  let due = chore.dueAt;
+  let steps = 0;
+  for (;;) {
+    const next = nextDueAt(due, chore.recurrence, chore.intervalDays, timeZone) as number;
+    if (next > nowMs || steps >= MAX_CATCH_UP_STEPS) break;
+    due = next;
+    steps++;
+  }
+  return due === chore.dueAt ? null : { ...chore, dueAt: due };
+}

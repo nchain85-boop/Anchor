@@ -14,6 +14,7 @@ import { HOUR_MS } from '../../lib/time';
 import type { MemberDoc, NoteDoc, PresenceStatus } from '../../types/schema';
 import { Avatar, PresenceBadge, inputClass, primaryButtonClass, secondaryButtonClass } from '../../components/shared/ui';
 import { Sheet, useNow, useToast } from '../../components/shared/feedback';
+import { SmartHomeTiles } from '../../components/shared/SmartHomeTiles';
 
 const STATUS_OPTIONS: Array<{ status: PresenceStatus; label: string; Icon: typeof House; active: string }> = [
   { status: 'home', label: 'I’m Home', Icon: House, active: 'bg-emerald-500 text-slate-950' },
@@ -287,7 +288,7 @@ function NotesSection({ timeZone }: { timeZone: string }) {
 
 // ---------------------------------------------------------------- page
 export default function MobileHome() {
-  const { property, members, me, chores, shoppingItems } = useProperty();
+  const { property, members, me, chores, shoppingItems, smartHome, capabilities, activePropertyId } = useProperty();
   const now = useNow();
   if (!property || !me) return null;
   const tz = property.timezone;
@@ -334,6 +335,13 @@ export default function MobileHome() {
           </p>
         </Link>
       </section>
+
+      {capabilities && activePropertyId && smartHome.length > 0 && (
+        <section aria-labelledby="smart-home-heading">
+          <h2 id="smart-home-heading" className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-400">Home controls</h2>
+          <SmartHomeTiles entities={smartHome} capabilities={capabilities} propertyId={activePropertyId} />
+        </section>
+      )}
 
       <NotesSection timeZone={tz} />
     </div>

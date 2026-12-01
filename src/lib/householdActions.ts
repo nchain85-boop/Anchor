@@ -12,7 +12,20 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import type { ChoreDoc, MemberDoc, MemberRole, NoteDoc, PropertyMode, ShoppingItemDoc } from '../types/schema';
+import type {
+  ChoreDoc,
+  ExpenseDoc,
+  MemberDoc,
+  MemberRole,
+  MeterReading,
+  NoteDoc,
+  PropertyMode,
+  ShoppingItemDoc,
+  SmartHomeEntityDoc,
+  UtilityDoc,
+} from '../types/schema';
+import { advanceBillDueDate, buildSettlementExpense, settleUpPlan } from './financeEngine';
+import { calculateEqualSplit, type Transfer } from './splitEngine';
 import { applyPresenceUpdate, type PresenceUpdateInput } from './presenceEngine';
 import { findExisting, guessCategory, type ShoppingCategory } from './shoppingEngine';
 import { buildPetLogWrite } from './notesEngine';
@@ -166,4 +179,97 @@ export function setMemberRole(db: Firestore, pid: string, mode: PropertyMode, ui
 
 export function removeMember(db: Firestore, pid: string, uid: string) {
   return deleteDoc(propRef(db, pid, 'members', uid));
+}
+
+// ---------------------------------------------------------------- Wi-Fi device mapping
+/** The id a router / Home Assistant webhook uses for this person (MAC or device_tracker). Lower-cased like the webhook. */
+export function setDeviceIdentifier(db: Firestore, pid: string, uid: string, deviceIdentifier: string) {
+  const id = deviceIdentifier.trim().toLowerCase();
+  return updateDoc(propRef(db, pid, 'members', uid), { 'presence.deviceIdentifier': id || deleteField() });
+}
+
+// ---------------------------------------------------------------- bills & expenses
+export function saveUtility(db: Firestore, pid: string, utility: UtilityDoc) {
+  return setDoc(propRef(db, pid, 'utilities', utility.id), utility);
+}
+
+export function deleteUtility(db: Firestore, pid: string, utility: UtilityDoc) {
+  return deleteDoc(propRef(db, pid, 'utilities', utility.id));
+}
+
+/** Mark a bill paid: advance its due date one cycle, and optionally log it as a shared expense. */
+export function markBillPaid(
+  db: Firestore,
+  pid: string,
+  utility: UtilityDoc,
+  paidByUid: string,
+  timeZone: string,
+  splitWith: string[] | null,
+) {
+  const batch = writeBatch(db);
+  batch.update(propRef(db, pid, 'utilities', utility.id), {
+    nextDueDate: advanceBillDueDate(utility.nextDueDate, utility.billingCycle, timeZone),
+    paidByUid,
+  });
+  if (splitWith && splitWith.length > 0 && utility.estimatedAmount > 0) {
+    const id = newDocId(db);
+    const expense: ExpenseDoc = {
+      id,
+      title: utility.name,
+      amount: utility.estimatedAmount,
+      category: 'utility',
+      paidByUid,
+      splitType: 'equal',
+      shares: calculateEqualSplit(utility.estimatedAmount, splitWith, paidByUid),
+      date: Date.now(),
+      settled: false,
+    };
+    batch.set(propRef(db, pid, 'expenses', id), expense);
+  }
+  return batch.commit();
+}
+
+export function addMeterReading(db: Firestore, pid: string, utility: UtilityDoc, reading: MeterReading) {
+  return updateDoc(propRef(db, pid, 'utilities', utility.id), { meterReadings: [...utility.meterReadings, reading] });
+}
+
+export function saveExpense(db: Firestore, pid: string, expense: ExpenseDoc) {
+  return setDoc(propRef(db, pid, 'expenses', expense.id), expense);
+}
+
+export function deleteExpense(db: Firestore, pid: string, expense: ExpenseDoc) {
+  return deleteDoc(propRef(db, pid, 'expenses', expense.id));
+}
+
+/**
+ * Record a settle-up payment. If that squares everyone, archive all open expenses
+ * (mark them settled) so the list starts fresh.
+ */
+export function recordSettlement(
+  db: Firestore,
+  pid: string,
+  expenses: ExpenseDoc[],
+  memberUids: string[],
+  transfer: Transfer,
+  names: { from: string; to: string },
+) {
+  const now = Date.now();
+  const settlement = buildSettlementExpense(newDocId(db), transfer, names, now);
+  const batch = writeBatch(db);
+  batch.set(propRef(db, pid, 'expenses', settlement.id), settlement);
+  const open = expenses.filter((e) => !e.settled);
+  if (settleUpPlan([...open, settlement], memberUids).allSquare) {
+    for (const e of open) batch.update(propRef(db, pid, 'expenses', e.id), { settled: true, settledAt: now });
+    batch.update(propRef(db, pid, 'expenses', settlement.id), { settled: true, settledAt: now });
+  }
+  return batch.commit();
+}
+
+// ---------------------------------------------------------------- smart home (admin config)
+export function saveSmartHomeEntity(db: Firestore, pid: string, entity: SmartHomeEntityDoc) {
+  return setDoc(propRef(db, pid, 'smartHome', entity.id), entity);
+}
+
+export function deleteSmartHomeEntity(db: Firestore, pid: string, entity: SmartHomeEntityDoc) {
+  return deleteDoc(propRef(db, pid, 'smartHome', entity.id));
 }

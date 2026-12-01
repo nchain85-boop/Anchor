@@ -128,8 +128,11 @@ service cloud.firestore {
     }
 
     // Clients can keep presence as-is or set it manually; automated sources are server-only.
+    // Exception: the Wi-Fi device mapping (presence.deviceIdentifier) may change on its own.
     function presenceWriteOk() {
-      return incoming().presence == existing().presence || incoming().presence.source == 'manual';
+      return incoming().presence == existing().presence
+        || incoming().presence.source == 'manual'
+        || incoming().presence.diff(existing().presence).affectedKeys().hasOnly(['deviceIdentifier']);
     }
 
     function validChore(id) {

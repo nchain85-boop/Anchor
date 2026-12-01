@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { collection, collectionGroup, doc, onSnapshot, orderBy, query, where, type FirestoreError } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { memberPrincipal, resolveCapabilities, type Capabilities } from '../lib/permissions';
-import type { ChoreDoc, MemberDoc, NoteDoc, PropertyDoc, ShoppingItemDoc } from '../types/schema';
+import type { ChoreDoc, ExpenseDoc, MemberDoc, NoteDoc, PropertyDoc, ShoppingItemDoc, SmartHomeEntityDoc, UtilityDoc } from '../types/schema';
 import { useAuth } from './AuthContext';
 
 const ACTIVE_KEY = 'anchor.activePropertyId';
@@ -40,6 +40,10 @@ interface PropertyState {
   chores: ChoreDoc[];
   shoppingItems: ShoppingItemDoc[];
   notes: NoteDoc[];
+  smartHome: SmartHomeEntityDoc[];
+  /** Only populated when the viewer may see finances (otherwise the listener would be denied). */
+  utilities: UtilityDoc[];
+  expenses: ExpenseDoc[];
   /** Ids with offline changes waiting to sync, per collection. */
   pending: { chores: ReadonlySet<string>; shoppingItems: ReadonlySet<string>; notes: ReadonlySet<string> };
   loading: boolean;
@@ -151,6 +155,15 @@ export function PropertyProvider({ children }: { children: ReactNode }) {
   const chores = useCollection<ChoreDoc>(base && [...base, 'chores'], (ref) => query(ref, orderBy('dueAt')));
   const shopping = useCollection<ShoppingItemDoc>(base && [...base, 'shoppingItems']);
   const notes = useCollection<NoteDoc>(base && [...base, 'notes']);
+  const smartHome = useCollection<SmartHomeEntityDoc>(base && [...base, 'smartHome']);
+
+  // Finance listeners depend on the viewer's own permissions (members only; the kiosk
+  // reads the server-made kioskSummary instead).
+  const meDoc = user && !kiosk ? (members.docs.find((m) => m.uid === user.uid) ?? null) : null;
+  const meCaps = meDoc ? resolveCapabilities(memberPrincipal(meDoc)) : null;
+  const financeBase = base && meCaps?.viewExpenses ? base : null;
+  const utilities = useCollection<UtilityDoc>(financeBase && [...financeBase, 'utilities']);
+  const expenses = useCollection<ExpenseDoc>(financeBase && [...financeBase, 'expenses'], (ref) => query(ref, orderBy('date', 'desc')));
 
   const value = useMemo<PropertyState>(() => {
     const me = user && !kiosk ? (members.docs.find((m) => m.uid === user.uid) ?? null) : null;
@@ -174,11 +187,14 @@ export function PropertyProvider({ children }: { children: ReactNode }) {
       chores: chores.docs,
       shoppingItems: shopping.docs,
       notes: notes.docs,
+      smartHome: [...smartHome.docs].sort((a, b) => a.room.localeCompare(b.room) || a.name.localeCompare(b.name)),
+      utilities: financeBase ? utilities.docs : [],
+      expenses: financeBase ? expenses.docs : [],
       pending: { chores: chores.pendingIds, shoppingItems: shopping.pendingIds, notes: notes.pendingIds },
       loading: Boolean(activePropertyId) && (!propertyLoaded || !members.loaded),
       error: propertyError ?? members.error ?? chores.error ?? shopping.error ?? notes.error,
     };
-  }, [user, kiosk, memberships, membershipsLoading, activePropertyId, property, propertyLoaded, propertyError, members, chores, shopping, notes]);
+  }, [user, kiosk, memberships, membershipsLoading, activePropertyId, property, propertyLoaded, propertyError, members, chores, shopping, notes, smartHome, utilities, expenses, financeBase]);
 
   return <PropertyContext.Provider value={value}>{children}</PropertyContext.Provider>;
 }

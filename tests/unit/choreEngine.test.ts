@@ -7,6 +7,7 @@ import {
   completeChore,
   nextAssignee,
   nextDueAt,
+  rolloverChore,
 } from '../../src/lib/choreEngine';
 import { toWallClock } from '../../src/lib/time';
 
@@ -217,5 +218,32 @@ describe('choresAssignedTo', () => {
   it('filters by assignee and skips archived', () => {
     const list = [chore({ id: '1' }), chore({ id: '2', currentAssigneeUid: 'b' }), chore({ id: '3', isArchived: true })];
     expect(choresAssignedTo(list, 'a').map((c) => c.id)).toEqual(['1']);
+  });
+});
+
+describe('rolloverChore', () => {
+  it('collapses missed daily cycles into the latest past slot', () => {
+    const c = chore({ recurrence: 'daily', dueAt: Date.UTC(2026, 0, 1, 8, 0) });
+    const r = rolloverChore(c, Date.UTC(2026, 0, 13, 12, 0))!;
+    expect(r.dueAt).toBe(Date.UTC(2026, 0, 13, 8, 0));
+    expect(r.currentAssigneeUid).toBe(c.currentAssigneeUid);
+    expect(r.lastCompletedAt).toBeUndefined();
+  });
+
+  it('leaves chores missed by less than a cycle alone', () => {
+    expect(rolloverChore(chore({ dueAt: Date.UTC(2026, 0, 5, 19) }), Date.UTC(2026, 0, 8))).toBeNull();
+  });
+
+  it('ignores one-off, archived and future chores', () => {
+    expect(rolloverChore(chore({ recurrence: 'once', dueAt: 0 }), Date.UTC(2026, 0, 8))).toBeNull();
+    expect(rolloverChore(chore({ isArchived: true, dueAt: 0 }), Date.UTC(2026, 0, 8))).toBeNull();
+    expect(rolloverChore(chore({ dueAt: Date.UTC(2027, 0, 1) }), Date.UTC(2026, 0, 8))).toBeNull();
+  });
+
+  it('respects the property timezone and the step cap', () => {
+    const c = chore({ recurrence: 'weekly', dueAt: Date.UTC(2026, 2, 21, 19, 0) }); // 19:00 GMT
+    const r = rolloverChore(c, Date.UTC(2026, 3, 10, 12, 0), LONDON)!;
+    expect(toWallClock(r.dueAt, LONDON)).toMatchObject({ month: 4, day: 4, hour: 19 });
+    expect(rolloverChore(chore({ recurrence: 'daily', dueAt: 0 }), Date.UTC(2100, 0, 1))!.dueAt).toBe(10_000 * 86_400_000);
   });
 });

@@ -359,6 +359,18 @@ describe('members & presence', () => {
     await assertSucceeds(updateDoc(p(db, 'members', 'm'), { presence: manual('away'), nickname: 'Em' }));
   });
 
+  it('lets members map their Wi-Fi device even while presence is automated', async () => {
+    await seed('family');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Db, 'properties', PID, 'members', 'm'), {
+        presence: { status: 'home', source: 'wifi_webhook', updatedAt: NOW, expiresAt: NOW + 1 },
+      });
+    });
+    const db = asUser('m');
+    await assertSucceeds(updateDoc(p(db, 'members', 'm'), { 'presence.deviceIdentifier': 'aa:bb:cc:dd:ee:ff' }));
+    await assertFails(updateDoc(p(db, 'members', 'm'), { 'presence.status': 'away' })); // still can't fake automated status
+  });
+
   it('blocks spoofing automated presence sources from clients', async () => {
     await seed('family');
     await assertFails(updateDoc(p(asUser('m'), 'members', 'm'), { presence: { ...manual('home'), source: 'wifi_webhook' } }));

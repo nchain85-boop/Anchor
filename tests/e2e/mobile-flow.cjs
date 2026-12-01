@@ -149,7 +149,7 @@ let pages = [];
 
   // ---- finances tab & chore editor
   await tab(alex, 'House & Bills');
-  await alex.getByText('arrive in the next update').waitFor();
+  await alex.getByRole('tab', { name: 'Settle up' }).waitFor();
   await noOverflow(alex, 'finances');
   await tab(alex, 'Chores');
   await alex.getByRole('button', { name: 'Add chore' }).click();

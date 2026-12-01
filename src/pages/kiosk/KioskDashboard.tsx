@@ -17,7 +17,8 @@ import { Avatar, FullScreenSpinner } from '../../components/shared/ui';
 import { useNow, useOnline, useToast } from '../../components/shared/feedback';
 import { UNDO_MS, useDeferredCompletions } from '../../components/shared/useDeferredCompletions';
 import { useIdle, useLongPress, useWakeLock } from '../../components/kiosk/hooks';
-import { ChoresPanel, MemberPicker, Modal, NextBillPanel, NotesPanel, PresenceModal, PresencePill, ShoppingPanel, shortName } from '../../components/kiosk/widgets';
+import { ChoresPanel, MemberPicker, Modal, NextBillPanel, NotesPanel, Panel, PresenceModal, PresencePill, ShoppingPanel, shortName } from '../../components/kiosk/widgets';
+import { SmartHomeTiles } from '../../components/shared/SmartHomeTiles';
 
 function formatDate(now: number, timeZone: string) {
   return new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(now);
@@ -83,7 +84,7 @@ function IdleOverlay({ members, nextChore, now, timeZone, onWake }: { members: M
 }
 
 export default function KioskDashboard() {
-  const { property, members, chores, shoppingItems, notes, capabilities, pending, loading, error, activePropertyId } = useProperty();
+  const { property, members, chores, shoppingItems, notes, smartHome, capabilities, pending, loading, error, activePropertyId } = useProperty();
   const { user } = useAuth();
   const { showToast, showError } = useToast();
   const navigate = useNavigate();
@@ -206,8 +207,13 @@ export default function KioskDashboard() {
         )}
       </div>
 
-      {/* ---------------- right: smart home (M5), notes, next bill */}
+      {/* ---------------- right: smart home, notes, next bill */}
       <div className="col-span-4 row-span-5 flex min-h-0 flex-col gap-4">
+        {widgets.has('smartHome') && smartHome.length > 0 && (
+          <Panel title="Home controls" className="shrink-0">
+            <SmartHomeTiles entities={smartHome} capabilities={capabilities} propertyId={pid} size="wall" max={6} />
+          </Panel>
+        )}
         {widgets.has('notes') && (
           <NotesPanel
             className="flex-1"

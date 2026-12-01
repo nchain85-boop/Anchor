@@ -167,7 +167,7 @@ function ChoreEditor({ chore, onClose }: { chore: ChoreDoc | 'new'; onClose(): v
       {recurrence === 'interval_days' && (
         <label className="flex items-center gap-3">
           <span className="text-sm text-slate-300">Every</span>
-          <input type="number" min={1} max={365} className={`${inputClass} w-24`} value={intervalDays} onChange={(e) => setIntervalDays(Number(e.target.value))} aria-label="Interval in days" />
+          <input type="number" min={1} max={365} className={`${inputClass} !w-24`} value={intervalDays} onChange={(e) => setIntervalDays(Number(e.target.value))} aria-label="Interval in days" />
           <span className="text-sm text-slate-300">days</span>
         </label>
       )}
@@ -219,7 +219,7 @@ function ChoreEditor({ chore, onClose }: { chore: ChoreDoc | 'new'; onClose(): v
       <label className="flex items-center gap-3">
         <Star className="h-5 w-5 text-amber-300" aria-hidden />
         <span className="text-sm text-slate-300">Points</span>
-        <input type="number" min={0} max={10} className={`${inputClass} w-20 py-2`} value={points} onChange={(e) => setPoints(Number(e.target.value))} aria-label="Points" />
+        <input type="number" min={0} max={10} className={`${inputClass} !w-20 py-2`} value={points} onChange={(e) => setPoints(Number(e.target.value))} aria-label="Points" />
       </label>
 
       <button type="submit" className={primaryButtonClass} disabled={!title.trim() || (mode !== 'claimable' && order.length === 0)}>
